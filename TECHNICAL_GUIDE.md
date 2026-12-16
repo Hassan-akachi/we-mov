@@ -7,6 +7,7 @@ we-mov/
 ├── we-mov-backend/      Spring Boot 4 REST API (Java 21, MySQL, JWT)
 ├── we_mov_mobile/       Flutter app (Android APK)
 ├── api-request/         .http files for trying the API from IntelliJ
+├── render.yaml          Render Blueprint (free hosting)
 ├── docker-compose.yml   MySQL + backend + Caddy (HTTPS) for a server
 ├── Caddyfile            Caddy reverse-proxy config
 └── .env.example         Settings for docker-compose (copy to .env)
@@ -20,7 +21,7 @@ we-mov/
 |---|---|---|
 | JDK | 21 | backend |
 | Maven | wrapper included (`./mvnw`) | backend |
-| MySQL | 8.x | backend database |
+| MySQL | 8.x | backend database locally (PostgreSQL also supported) |
 | Flutter | 3.41 (Dart ^3.9) | mobile app |
 | Android SDK | API 36 | building the APK |
 | Docker (optional) | any recent | server deployment |
@@ -140,7 +141,29 @@ The IntelliJ HTTP-client files in `api-request/` cover the other endpoints.
 
 You need a server the phones can reach: a VPS with a public IP (DigitalOcean, Hetzner, AWS Lightsail, etc.) or a PaaS that supports Docker and MySQL.
 
-### Option A: Docker Compose + Caddy on a VPS (recommended)
+### Free option, no card: Render + Aiven PostgreSQL
+
+| Piece | Service | Free-plan limits (checked December 2026) |
+|---|---|---|
+| Backend | [Render](https://render.com) free web service, built from `we-mov-backend/Dockerfile` using `render.yaml` | 512 MB RAM. **Sleeps after 15 min without requests**; the next request takes about a minute to wake it. 750 hours/month |
+| Database | [Aiven](https://aiven.io/free-tier) free PostgreSQL | 1 GB storage, always on. Aiven's free *MySQL* is being retired, so use PostgreSQL |
+
+The backend works with either database: the driver and SQL dialect follow `DB_URL`. MySQL stays the default on your laptop.
+
+1. **Database.** Sign up at aiven.io, create a **PostgreSQL** service on the **Free** plan, and wait until it says *Running*. From the *Overview* page, note the host, port, user (`avnadmin`), password and database (`defaultdb`).
+2. **Backend.** Sign up at render.com with GitHub, then choose **New → Blueprint** and pick the `we-mov` repo. Render reads `render.yaml` and asks for:
+   - `DB_URL` = `jdbc:postgresql://<host>:<port>/defaultdb?sslmode=require`
+   - `DB_USERNAME` = `avnadmin`
+   - `DB_PASSWORD` = the Aiven password
+   - `ADMIN_PASSWORD` = the password you'll use in the app's Admin Login
+
+   Render generates `JWT_SECRET` itself. The first build takes about 5 minutes.
+3. **Check it.** Open `https://<service>.onrender.com/api/bus/all`. You should see `[]`.
+4. **Build the APK** with `--dart-define=API_BASE_URL=https://<service>.onrender.com/api/`.
+
+Every push to `master` redeploys automatically. To stop the sleeping, a free uptime monitor (e.g. UptimeRobot) can request `/api/bus/all` every 10 minutes; one service running all month fits within the 750 hours.
+
+### Option A (paid or own server): Docker Compose + Caddy on a VPS
 
 `docker-compose.yml` runs three containers:
 

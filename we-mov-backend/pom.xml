@@ -81,6 +81,13 @@
             <version>9.5.0</version>
         </dependency>
 
+        <!-- PostgreSQL driver: used when DB_URL is a jdbc:postgresql:// URL (e.g. the free Aiven database) -->
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
         <!-- https://mvnrepository.com/artifact/io.jsonwebtoken/jjwt-api -->
         <dependency>
             <groupId>io.jsonwebtoken</groupId>
