@@ -138,7 +138,8 @@ class AppDataSource extends DataSource {
   Future<List<BusReservation>> getAllReservation() async {
     final url = '$baseUrl${'reservation/all'}';
     try {
-      final response = await http.get(Uri.parse(url));
+      // Admin only: reservations include customer contact details
+      final response = await http.get(Uri.parse(url), headers: await authHeader);
       if (response.statusCode == 200) {
         final mapList = json.decode(response.body) as List;
         return List.generate(
@@ -178,9 +179,10 @@ class AppDataSource extends DataSource {
 
   @override
   Future<List<BusReservation>> getReservationsByMobile(String mobile) async {
-    final url = '$baseUrl${'reservation/mobile/$mobile'}';
+    final url = '$baseUrl${'reservation/mobile/${Uri.encodeComponent(mobile)}'}';
     try {
-      final response = await http.get(Uri.parse(url));
+      // Admin only: reservations include customer contact details
+      final response = await http.get(Uri.parse(url), headers: await authHeader);
       if (response.statusCode == 200) {
         final mapList = json.decode(response.body) as List;
         return List.generate(
@@ -230,7 +232,7 @@ class AppDataSource extends DataSource {
 
     try {
       print("Requesting Reservations: $url");
-      final response = await http.get(Uri.parse(url));
+      final response = await http.get(Uri.parse(url), headers: await authHeader);
 
       if (response.statusCode == 200) {
         final List mapList = json.decode(response.body);
@@ -243,6 +245,23 @@ class AppDataSource extends DataSource {
     }
   }
 
+
+  // Public endpoint: only seat numbers, no customer data
+  @override
+  Future<List<String>> getBookedSeats(int scheduleId, String departureDate) async {
+    final encodedDate = Uri.encodeComponent(departureDate);
+    final url = '$baseUrl${"reservation/booked-seats?scheduleId=$scheduleId&departureDate=$encodedDate"}';
+    try {
+      final response = await http.get(Uri.parse(url));
+      if (response.statusCode == 200) {
+        return List<String>.from(json.decode(response.body));
+      }
+      return [];
+    } catch (error) {
+      print("Booked seats fetch error: $error");
+      return [];
+    }
+  }
 
   // @override
   // Future<BusRoute?> getRouteByCityFromAndCityTo(
@@ -363,14 +382,19 @@ class AppDataSource extends DataSource {
         statusCode: 401,
         message: 'Access denied. Please login as Admin',
       );
-    } else if (response.statusCode == 500 || response.statusCode == 400) {
-      final json = jsonDecode(response.body);
-      final errorDetails = ErrorDetails.fromJson(json);
+    } else {
+      // 400 bad input, 404 not found, 409 seat taken / duplicate, 500 server error
+      String? message;
+      try {
+        message = ErrorDetails.fromJson(jsonDecode(response.body)).errorMessage;
+      } catch (_) {
+        message = 'Request failed (${response.statusCode})';
+      }
       status = ResponseStatus.FAILED;
       responseModel = ResponseModel(
         responseStatus: status,
-        statusCode: 500,
-        message: errorDetails.errorMessage,
+        statusCode: response.statusCode,
+        message: message,
       );
     }
     return responseModel;

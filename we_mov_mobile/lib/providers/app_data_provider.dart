@@ -135,6 +135,10 @@ class AppDataProvider extends ChangeNotifier {
         scheduleId, departureDate);
   }
 
+  Future<List<String>> getBookedSeats(int scheduleId, String departureDate) {
+    return _dataSource.getBookedSeats(scheduleId, departureDate);
+  }
+
   List<ReservationExpansionItem> getExpansionItems(List<BusReservation> reservationList) {
     return List.generate(reservationList.length, (index) {
       final reservation = reservationList[index];

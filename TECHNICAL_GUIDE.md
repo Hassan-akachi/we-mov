@@ -7,7 +7,8 @@ we-mov/
 ├── we-mov-backend/      Spring Boot 4 REST API (Java 21, MySQL, JWT)
 ├── we_mov_mobile/       Flutter app (Android APK)
 ├── api-request/         .http files for trying the API from IntelliJ
-├── docker-compose.yml   MySQL + backend for a server
+├── docker-compose.yml   MySQL + backend + Caddy (HTTPS) for a server
+├── Caddyfile            Caddy reverse-proxy config
 └── .env.example         Settings for docker-compose (copy to .env)
 ```
 
@@ -33,7 +34,7 @@ we-mov/
 | Layer | Package | What it does |
 |---|---|---|
 | Controllers | `controller/` | REST endpoints under `/api/...` |
-| Services | `services/`, `services/impl/` | Business rules (duplicate schedules, reusing an existing customer) |
+| Services | `services/`, `services/impl/` | Business rules: duplicate schedules, seat availability, server-side price, reusing an existing customer |
 | Repositories | `repository/` | Spring Data JPA queries |
 | Entities | `entities/` | Tables: `users`, `bus`, `bus_route`, `bus_schedule`, `customer`, `bus_reservation` |
 | Security | `security/` | JWT creation and validation, filter, `SecurityConfig` rules |
@@ -61,7 +62,7 @@ Each setting in `src/main/resources/application.properties` can be overridden wi
 | `PORT` | `8080` | HTTP port |
 | `DB_URL` | `jdbc:mysql://localhost:3306/we_mov_db?createDatabaseIfNotExist=true` | Database (created automatically) |
 | `DB_USERNAME` / `DB_PASSWORD` | `example_user` / `password` | MySQL login |
-| `JWT_SECRET` | a dev key | Base64 key, at least 32 bytes. **Change it in production:** `openssl rand -base64 32` |
+| `JWT_SECRET` | *(empty)* | Base64 key, at least 32 bytes: `openssl rand -base64 32`. If empty, a random key is generated each run (admins are logged out on every restart). **Always set it in production.** |
 | `JWT_EXPIRATION_MS` | `7200000` (2 h) | How long a login lasts |
 | `ADMIN_USERNAME` | `admin` | Admin login to create |
 | `ADMIN_PASSWORD` | *(empty: skipped)* | When set, creates the admin user on startup if it doesn't exist yet |
@@ -109,13 +110,18 @@ Base URL: `http://<host>:8080/api`
 | POST | `/schedule/add` | **Bearer token** | Body: `bus:{busId}, busRoute:{routeId}, departureTime, ticketPrice, discount, processingFee`. Returns a 400 error if the same bus, route and time already exist |
 | GET | `/schedule/all` | public | |
 | GET | `/schedule/getBusScheduleByRouteName?routeName=` | public | |
-| POST | `/reservation/add` | public | Body: `customer:{customerName,mobile,email}, busSchedule:{scheduleId}, departureDate, totalSeatBooked, seatNumbers, reservationStatus, totalPrice, timestamp`. Reuses an existing customer with the same mobile or email |
-| GET | `/reservation/all` | public | |
-| GET | `/reservation/query?scheduleId=&departureDate=` | public | Used to show booked seats |
-| GET | `/reservation/mobile/{mobile}` | public | |
-| GET | `/reservation/email/{email}` | public | |
+| POST | `/reservation/add` | public | Body: `customer:{customerName,mobile,email}, busSchedule:{scheduleId}, departureDate, seatNumbers` (e.g. `"A1,A2"`). The **server** sets `totalPrice`, `totalSeatBooked`, `reservationStatus` (`Active`) and `timestamp`; any values the client sends for them are ignored. Errors: 409 if a seat is taken or the vehicle is full, 404 for an unknown schedule, 400 for missing fields |
+| GET | `/reservation/booked-seats?scheduleId=&departureDate=` | public | List of booked seat numbers only, for the seat map |
+| GET | `/reservation/all` | **admin** | Includes customer contact details |
+| GET | `/reservation/query?scheduleId=&departureDate=` | **admin** | Full reservations for one trip |
+| GET | `/reservation/mobile/{mobile}` | **admin** | |
+| GET | `/reservation/email/{email}` | **admin** | |
 
-Send the token as `Authorization: Bearer <accessToken>`. Errors come back as `{"errorCode","errorMessage","devErrorMessage","timestamp"}`.
+**Price formula** (same in `ReservationServiceImpl.calculateTotalPrice` and the app's `getGrandTotal`): `seats × ticketPrice`, minus `discount`%, plus `processingFee`, rounded down.
+
+**Double booking** is prevented by locking the schedule row (`findByIdForUpdate`, `SELECT ... FOR UPDATE`) while a booking is checked and saved, so simultaneous bookings for the same trip are handled one at a time.
+
+Send the token as `Authorization: Bearer <accessToken>`. An invalid or expired token is treated as "not logged in": public endpoints still work and admin endpoints return 401. Errors come back as `{"errorCode","errorMessage","devErrorMessage","timestamp"}` with the matching HTTP status (400, 401, 403, 404, 409, 500).
 
 ### 2.6 Smoke test with curl
 
@@ -134,25 +140,45 @@ The IntelliJ HTTP-client files in `api-request/` cover the other endpoints.
 
 You need a server the phones can reach: a VPS with a public IP (DigitalOcean, Hetzner, AWS Lightsail, etc.) or a PaaS that supports Docker and MySQL.
 
-### Option A: Docker Compose on a VPS (recommended)
+### Option A: Docker Compose + Caddy on a VPS (recommended)
 
+`docker-compose.yml` runs three containers:
+
+| Container | Role | Reachable from the internet? |
+|---|---|---|
+| `caddy` | HTTPS: gets and renews a free Let's Encrypt certificate for `DOMAIN`, forwards traffic to the backend | yes, ports 80 and 443 |
+| `backend` | the Spring Boot API | no |
+| `db` | MySQL, data kept in the `db_data` volume | no |
+
+1. **Get a server.** Oracle Cloud "Always Free" VM (free; sign-up needs a card for verification), or Hetzner / DigitalOcean (about $5/month). Ubuntu 24.04, at least 1 GB RAM.
+2. **Get a domain.** A free subdomain from duckdns.org works (e.g. `wemov.duckdns.org`). Point it at the server's public IP.
+3. **Open ports 80 and 443** in the server firewall. On Oracle Cloud you also add them to the subnet's Security List in the console, and run `sudo iptables -I INPUT -p tcp -m multiport --dports 80,443 -j ACCEPT`.
+4. **Install Docker:**
+   ```bash
+   curl -fsSL https://get.docker.com | sudo sh
+   ```
+5. **Get the code and settings:**
+   ```bash
+   git clone https://github.com/<you>/we-mov.git && cd we-mov
+   ```
+   ```bash
+   cp .env.example .env && nano .env
+   ```
+   Set `DOMAIN`, the database passwords, `ADMIN_PASSWORD`, and `JWT_SECRET` (from `openssl rand -base64 32`).
+6. **Start everything:**
+   ```bash
+   sudo docker compose up -d --build
+   ```
+7. **Check it:**
+   ```bash
+   sudo docker compose logs -f
+   ```
+   Then open `https://<your domain>/api/bus/all` in a browser. You should see `[]` with a padlock.
+
+To update later, run `git pull && sudo docker compose up -d --build`. Back up the database with:
 ```bash
-git clone <your repo> && cd we-mov
+sudo docker compose exec db sh -c 'mysqldump -u root -p"$MYSQL_ROOT_PASSWORD" we_mov_db' > backup.sql
 ```
-
-```bash
-cp .env.example .env && nano .env
-```
-
-```bash
-docker compose up -d --build
-```
-
-```bash
-docker compose logs -f backend
-```
-
-This starts MySQL, with its data in the `db_data` volume, and the backend on port 8080. The first start creates the admin user from `ADMIN_PASSWORD`. Open port 8080 in the server firewall.
 
 ### Option B: plain jar on a server
 
@@ -178,9 +204,9 @@ Restart=always
 WantedBy=multi-user.target
 ```
 
-### HTTPS (recommended before real use)
+### HTTPS
 
-The app currently talks plain HTTP: the manifest allows cleartext traffic. For real users, put Nginx or Caddy in front with a domain and a free Let's Encrypt certificate. Then build the APK with an `https://` URL. You can also remove `android:usesCleartextTraffic="true"` from `AndroidManifest.xml`.
+Option A handles HTTPS through Caddy. Once the APK is built with an `https://` URL, you can remove `android:usesCleartextTraffic="true"` from `AndroidManifest.xml`. It's only needed for plain-HTTP testing on your local network.
 
 ---
 
@@ -212,7 +238,7 @@ const String.fromEnvironment('API_BASE_URL', defaultValue: 'http://10.0.2.2:8080
 |---|---|
 | Your laptop, app on the Android emulator | (default) `http://10.0.2.2:8080/api/` |
 | Your laptop, app on a real phone on the same Wi‑Fi | `http://<laptop LAN IP>:8080/api/` (find it with `hostname -I`) |
-| Deployed server | `http://<server IP or domain>:8080/api/` or `https://api.yourdomain.com/api/` |
+| Deployed with Docker Compose + Caddy | `https://<your domain>/api/` |
 
 Keep the trailing `/api/`.
 
@@ -267,13 +293,21 @@ Also worth changing before publishing: `applicationId`/`namespace` is still `com
 | App: reservation search by mobile now calls `reservation/mobile/{m}` (was `reservation/all/{m}`, which returned 401) | The "search by mobile" feature was broken |
 | App: `INTERNET` permission and `usesCleartextTraffic` added to the main manifest | Release APKs had no network access at all (the permission was only in the debug manifest) |
 | App label "WeMov" instead of `we_mov_mobile` | |
+| **Security pass:** | |
+| Reservation lists and lookups (`/all`, `/query`, `/mobile`, `/email`) are admin-only; the app sends the admin token for them | They exposed every customer's phone number and email |
+| New public `/reservation/booked-seats`; the seat map uses it | The seat map no longer downloads customer data |
+| Server calculates price, seat count, status and timestamp; rejects taken seats and over-capacity bookings; schedule row locked during booking | Clients could set their own price, and seats could be double-booked |
+| No JWT secret in the code; random key if `JWT_SECRET` is unset | The old default key was public in the repo |
+| Invalid or expired tokens no longer break public endpoints; the `/reservation/add` security bypass was removed | |
+| Error handler returns the real status (404, 409, 500); wrong `AccessDeniedException` import fixed; the app shows the server's message for any error | |
+| Added Caddy to docker-compose; backend and MySQL no longer published to the internet | HTTPS |
 | Launcher icons renamed `.png` → `.jpg` | They are JPEG files; the release build failed with "AAPT: file failed to compile" |
 
 ## 6. Known issues and ideas
 
-- **Seats can be double-booked.** `reservation/add` doesn't check that the seats are still free; only the app's seat map prevents it.
-- **Any reservation can be read without logging in**: `/reservation/all`, `/reservation/mobile/...` and `/reservation/email/...` are public, and they return customers' phone numbers and emails. Restrict `/reservation/all` to admins before going live.
-- A bad or expired token on a public GET throws from the JWT filter instead of being ignored.
-- The error handler returns 401 for every unexpected error (`GlobalExceptionHandler.handleGlobalException`), and 400 for `ReservationApiException` even when it carries 409.
+- Request bodies are the JPA entities themselves (no DTOs, no `@Valid` checks); the reservation endpoint validates by hand.
+- Services use field injection (`@Autowired`) instead of constructor injection.
+- If a booking's mobile matches one customer and its email another, the customer lookup fails with a 500.
+- The old default JWT key is still in the git history. It was never used for a deployed server, so it's harmless as long as you set `JWT_SECRET`.
 - `flutter analyze` shows about 170 lint warnings: unused imports, `print` calls and deprecated APIs. None are errors.
 - `getAllSchedules` and `getRouteByRouteName` in `app_data_source.dart` are not implemented (not used by any screen).

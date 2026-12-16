@@ -48,8 +48,9 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         // Extract JWT token from request header
         String token = getTokenFromRequest(request);
 
-        // If token exists and is valid
-        if (StringUtils.hasText(token) && jwtTokenProvider.validateToken(token)) {
+        // If token exists and is valid. An invalid or expired token is treated as
+        // "not logged in": public endpoints still work, protected ones return 401.
+        if (StringUtils.hasText(token) && isValid(token)) {
 
             // Extract username from token
             String userName = jwtTokenProvider.getUserName(token);
@@ -78,6 +79,14 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
         // Continue filter chain (VERY IMPORTANT)
         filterChain.doFilter(request, response);
+    }
+
+    private boolean isValid(String token) {
+        try {
+            return jwtTokenProvider.validateToken(token);
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     /**

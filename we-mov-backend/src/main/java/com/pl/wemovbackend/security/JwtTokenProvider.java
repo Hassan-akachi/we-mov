@@ -4,6 +4,7 @@ import com.pl.wemovbackend.exceptions.ReservationApiException;
 import io.jsonwebtoken.*;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
@@ -27,7 +28,7 @@ public class JwtTokenProvider {
      * Secret key used to sign and verify JWT tokens
      * Loaded from application.properties / application.yml
      */
-    @Value("${app.jwt-secret}")
+    @Value("${app.jwt-secret:}")
     private String jwtSecretKey;
 
     /**
@@ -119,9 +120,20 @@ public class JwtTokenProvider {
      *
      * @return cryptographic key used to sign/verify JWT
      */
+    private Key signingKey;
+
     private Key key() {
-        return Keys.hmacShaKeyFor(
-                Decoders.BASE64.decode(jwtSecretKey)
-        );
+        if (signingKey == null) {
+            if (jwtSecretKey == null || jwtSecretKey.isBlank()) {
+                // No JWT_SECRET configured: use a random key. Works, but every
+                // restart logs all admins out. Set JWT_SECRET in production.
+                LoggerFactory.getLogger(JwtTokenProvider.class)
+                        .warn("JWT_SECRET is not set; using a random signing key for this run");
+                signingKey = Jwts.SIG.HS256.key().build();
+            } else {
+                signingKey = Keys.hmacShaKeyFor(Decoders.BASE64.decode(jwtSecretKey));
+            }
+        }
+        return signingKey;
     }
 }

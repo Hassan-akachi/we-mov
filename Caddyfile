@@ -1,0 +1,6 @@
+# Caddy gets and renews a free HTTPS certificate for DOMAIN automatically.
+# DOMAIN must already point to this server's public IP, and ports 80 and 443 must be open.
+{$DOMAIN} {
+	encode gzip
+	reverse_proxy backend:8080
+}

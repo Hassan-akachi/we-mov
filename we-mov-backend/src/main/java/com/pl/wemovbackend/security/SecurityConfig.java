@@ -1,6 +1,5 @@
 package com.pl.wemovbackend.security;
 
-import com.pl.wemovbackend.services.CustomUserDetailsService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -8,7 +7,6 @@ import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
-import org.springframework.security.config.annotation.web.configuration.WebSecurityCustomizer;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -23,16 +21,13 @@ public class SecurityConfig {
     @Autowired
     private JWTEntryPoint jwtEntryPoint;
 
-    // Loads user details from database
-    @Autowired
-    private CustomUserDetailsService userDetailsService;
-
     // JWT filter that validates token on every request
     @Autowired
     private JwtAuthFilter jwtAuthFilter;
 
     /**
-     * Main Spring Security configuration
+     * Main Spring Security configuration.
+     * Rules are checked top to bottom: the first matching rule wins.
      */
     @Bean
     SecurityFilterChain defaultSecurityFilterChain(HttpSecurity http) throws Exception {
@@ -41,26 +36,24 @@ public class SecurityConfig {
                 // Disable CSRF because JWT is stateless
                 .csrf(AbstractHttpConfigurer::disable)
 
-                // Configure authorization rules
                 .authorizeHttpRequests(auth -> auth
-
-                        // Allow all GET requests (public read access)
-                        .requestMatchers(HttpMethod.GET).permitAll()
 
                         // Public authentication endpoints
                         .requestMatchers("/api/auth/**").permitAll()
 
-                        // Only authenticated users can add buses, routes, schedules
-                        .requestMatchers(HttpMethod.POST,
-                                "/api/bus/add",
-                                "/api/schedule/add",
-                                "/api/route/add"
-                        ).authenticated()
+                        // Passengers book without an account, and the seat map
+                        // only needs seat numbers (no customer data)
+                        .requestMatchers(HttpMethod.POST, "/api/reservation/add").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/reservation/booked-seats").permitAll()
 
-                        // Reservation endpoint is public
-                        .requestMatchers(HttpMethod.POST, "/api/reservation/add")
-                        .permitAll()
-                        .requestMatchers("/api/reservation/**").permitAll()
+                        // Anything else under /reservation returns customer contact
+                        // details, so only admins may read it
+                        .requestMatchers("/api/reservation/**").hasRole("ADMIN")
+
+                        // Buses, routes and schedules: public to read, admin to change
+                        .requestMatchers(HttpMethod.GET, "/api/bus/**", "/api/route/**", "/api/schedule/**").permitAll()
+                        .requestMatchers("/api/bus/**", "/api/route/**", "/api/schedule/**").hasRole("ADMIN")
+
                         // Any other request must be authenticated
                         .anyRequest().authenticated()
                 )
@@ -97,10 +90,5 @@ public class SecurityConfig {
             AuthenticationConfiguration configuration
     ) throws Exception {
         return configuration.getAuthenticationManager();
-    }
-
-    @Bean
-    public WebSecurityCustomizer webSecurityCustomizer() {
-        return (web) -> web.ignoring().requestMatchers("/api/reservation/add");
     }
 }

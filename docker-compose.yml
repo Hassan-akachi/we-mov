@@ -1,5 +1,7 @@
-# Runs MySQL + the WeMov backend on one server.
+# Runs MySQL + the WeMov backend + Caddy (HTTPS) on one server.
 # Usage: copy .env.example to .env, fill in the values, then: docker compose up -d --build
+# Only Caddy is reachable from the internet (ports 80/443). MySQL and the backend
+# stay on the internal Docker network.
 services:
   db:
     image: mysql:8.4
@@ -22,8 +24,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    ports:
-      - "8080:8080"
+    expose:
+      - "8080"
     environment:
       DB_URL: jdbc:mysql://db:3306/we_mov_db
       DB_USERNAME: ${DB_USERNAME}
@@ -32,5 +34,22 @@ services:
       ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD}
 
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
 volumes:
   db_data:
+  caddy_data:
+  caddy_config:

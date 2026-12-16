@@ -15,4 +15,6 @@ public interface ReservationService {
     List<Reservation> getReservationsByMobile(String mobile);
 
     List<Reservation> getReservationsByEMail(String email);
+
+    List<String> getBookedSeats(Long scheduleId, String departureDate);
 }

@@ -93,22 +93,12 @@ class _SeatPlanPageState extends State<SeatPlanPage> {
 
   _getData() async {
     print("Fetching seats for Schedule: ${schedule.scheduleId} on Date: $departureDate");
-    final resList = await Provider.of<AppDataProvider>(context, listen: false)
-        .getReservationsByScheduleAndDepartureDate(
+    final seats = await Provider.of<AppDataProvider>(context, listen: false)
+        .getBookedSeats(
       schedule.scheduleId!,
       departureDate,
     );
-    print("Reservations found: ${resList.length}");
-    List<String> seats = [];
-    for (final res in resList) {
-      seats.add(
-        res.seatNumbers
-            .split(',')
-            .map((e) => e.trim())
-            .join(','),
-      );
-
-    }
+    print("Booked seats: $seats");
 
     setState(() {
       bookedSeatNumbers = seats.join(',');

@@ -72,6 +72,16 @@ class DummyDataSource extends DataSource {
   }
 
   @override
+  Future<List<String>> getBookedSeats(int scheduleId, String departureDate) async {
+    final reservations = await getReservationsByScheduleAndDepartureDate(scheduleId, departureDate);
+    return reservations
+        .expand((r) => r.seatNumbers.split(','))
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+  }
+
+  @override
   Future<BusRoute?> getRouteByCityFromAndCityTo(String cityFrom, String cityTo,TransportType? selectedTransport) async {
     BusRoute? route;
     try {

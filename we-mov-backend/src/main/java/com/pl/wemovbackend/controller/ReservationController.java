@@ -36,6 +36,15 @@ public class ReservationController {
         return ResponseEntity.ok(reservationService.getReservationsByScheduleAndDepartureDate(scheduleId, departureDate));
     }
 
+    // Public: seat numbers only, no customer data. Used by the app's seat map.
+    @GetMapping("/booked-seats")
+    public ResponseEntity<List<String>> getBookedSeats(
+            @RequestParam Long scheduleId,
+            @RequestParam String departureDate
+    ) {
+        return ResponseEntity.ok(reservationService.getBookedSeats(scheduleId, departureDate));
+    }
+
     @GetMapping("/mobile/{mobile}")
     public ResponseEntity<List<Reservation>> getReservationsByMobile(
             @PathVariable(name = "mobile") String mobile
