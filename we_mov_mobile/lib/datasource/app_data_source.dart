@@ -16,7 +16,13 @@ import '../utils/helper_functions.dart';
 import 'data_source.dart';
 
 class AppDataSource extends DataSource {
-  final String baseUrl = 'http://10.2.2.20:8080/api/';
+  // Backend address. Override at build time, e.g.:
+  //   flutter build apk --release --dart-define=API_BASE_URL=http://203.0.113.10:8080/api/
+  // 10.0.2.2 is the host machine as seen from the Android emulator.
+  final String baseUrl = const String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'http://10.0.2.2:8080/api/',
+  );
 
   Map<String, String> get header => {'Content-Type': 'application/json'};
 
@@ -92,8 +98,6 @@ class AppDataSource extends DataSource {
       print(error.toString());
       rethrow;
     }
-
-    throw UnimplementedError();
   }
 
   @override
@@ -174,7 +178,7 @@ class AppDataSource extends DataSource {
 
   @override
   Future<List<BusReservation>> getReservationsByMobile(String mobile) async {
-    final url = '$baseUrl${'reservation/all/$mobile'}';
+    final url = '$baseUrl${'reservation/mobile/$mobile'}';
     try {
       final response = await http.get(Uri.parse(url));
       if (response.statusCode == 200) {
