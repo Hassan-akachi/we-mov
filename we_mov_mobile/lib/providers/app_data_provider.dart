@@ -135,6 +135,8 @@ class AppDataProvider extends ChangeNotifier {
         scheduleId, departureDate);
   }
 
+  Future<bool> wakeUpServer() => _dataSource.wakeUpServer();
+
   Future<List<String>> getBookedSeats(int scheduleId, String departureDate) {
     return _dataSource.getBookedSeats(scheduleId, departureDate);
   }

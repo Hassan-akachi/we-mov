@@ -20,6 +20,7 @@ class _LoginPageState extends State<LoginPage> {
   final passwordController = TextEditingController();
   bool _obscurePassword = true;
   String _userType = 'User';
+  bool _isLoading = false;
 
   @override
   void dispose() {
@@ -29,13 +30,17 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   Future<void> _signIn() async {
+    if (_isLoading) return;
     if (_formKey.currentState!.validate())  {
+      setState(() => _isLoading = true);
       // Implement sign in logic here
       print('Email: ${emailController.text}');
       print('Password: ${passwordController.text}');
       print('User Type: $_userType');
       final response = await Provider.of<AppDataProvider>(context, listen: false)
           .login(AppUser(userName: emailController.text, password: passwordController.text,role: _userType.toUpperCase()));
+      if (!mounted) return;
+      setState(() => _isLoading = false);
       if(response != null) {
         showToastMsg(response.message,context);
         // Navigator.pop(context);
@@ -277,7 +282,7 @@ class _LoginPageState extends State<LoginPage> {
                             width: double.infinity,
                             height: 50,
                             child: ElevatedButton(
-                              onPressed: _signIn,
+                              onPressed: _isLoading ? null : _signIn,
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: Colors.lightGreen,
                                 foregroundColor: Colors.grey.shade900,
@@ -287,13 +292,19 @@ class _LoginPageState extends State<LoginPage> {
                                 elevation: 5,
                                 shadowColor: Colors.lightGreen.withOpacity(0.5),
                               ),
-                              child: Text(
-                                'Sign In',
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
+                              child: _isLoading
+                                  ? const SizedBox(
+                                      width: 24,
+                                      height: 24,
+                                      child: CircularProgressIndicator(strokeWidth: 3),
+                                    )
+                                  : Text(
+                                      'Sign In',
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
                             ),
                           ),
                         ],

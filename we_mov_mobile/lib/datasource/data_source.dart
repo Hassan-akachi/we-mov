@@ -25,4 +25,5 @@ abstract class DataSource {
   Future<List<BusReservation>> getReservationsByMobile(String mobile);
   Future<List<BusReservation>> getReservationsByScheduleAndDepartureDate(int scheduleId, String departureDate);
   Future<List<String>> getBookedSeats(int scheduleId, String departureDate);
+  Future<bool> wakeUpServer();
 }

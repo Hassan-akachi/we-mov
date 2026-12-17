@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+import 'package:we_mov_mobile/providers/app_data_provider.dart';
 import 'package:we_mov_mobile/utils/constants.dart';
 
 import '../utils/helper_functions.dart';
@@ -16,6 +18,10 @@ class _SplashScreenState extends State<SplashScreen>
   late AnimationController _controller;
   late Animation<double> _fadeAnimation;
   late Animation<double> _scaleAnimation;
+
+  // Shown under the spinner while the server is slow to answer
+  String? _statusMessage;
+  bool _failed = false;
 
   @override
   void initState() {
@@ -50,23 +56,51 @@ class _SplashScreenState extends State<SplashScreen>
 
     _controller.forward();
 
-    // Navigate to home screen after 3 seconds
-    Future.delayed(const Duration(seconds: 3), () async {
+    _start();
+  }
 
+  // Wakes the server while the splash animation plays, then moves on.
+  // The free host sleeps when idle, so the first request can take a minute.
+  Future<void> _start() async {
+    if (_failed) {
+      // Retry tapped: reset the message
+      setState(() {
+        _failed = false;
+        _statusMessage = null;
+      });
+    }
+    final provider = Provider.of<AppDataProvider>(context, listen: false);
+    final wake = provider.wakeUpServer();
 
-      if (await hasTokenExpired()) {
-      Navigator.pushReplacementNamed(
-      context,routeNameLoginPage
-      );
-      } else {
-        Navigator.pushReplacementNamed(
-            context,routeNameSelectTransport
-        );
+    // If the server hasn't answered after 2.5 s, tell the user why they wait
+    final slowNotice = Future.delayed(const Duration(milliseconds: 2500), () {
+      if (mounted && !_failed) {
+        setState(() => _statusMessage =
+            'Waking up server…\nThis can take up to a minute on first launch');
       }
-
-
-
     });
+
+    final results = await Future.wait([
+      wake,
+      Future.delayed(const Duration(seconds: 3)), // let the animation finish
+    ]);
+    if (!mounted) return;
+    final serverReady = results[0] as bool;
+
+    if (!serverReady) {
+      setState(() {
+        _failed = true;
+        _statusMessage = 'Could not reach the server.\nCheck your internet connection.';
+      });
+      return;
+    }
+    slowNotice.ignore();
+
+    if (await hasTokenExpired()) {
+      Navigator.pushReplacementNamed(context, routeNameLoginPage);
+    } else {
+      Navigator.pushReplacementNamed(context, routeNameSelectTransport);
+    }
   }
 
   @override
@@ -179,21 +213,46 @@ class _SplashScreenState extends State<SplashScreen>
             ),
           ),
 
-          // Loading Indicator at Bottom
+          // Loading indicator, wake-up message, or retry button at the bottom
           Positioned(
-            bottom: 80,
-            left: 0,
-            right: 0,
+            bottom: 60,
+            left: 24,
+            right: 24,
             child: AnimatedBuilder(
               animation: _fadeAnimation,
               builder: (context, child) {
                 return Opacity(
                   opacity: _fadeAnimation.value,
-                  child: const Center(
-                    child: CircularProgressIndicator(
-                      valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                      strokeWidth: 3,
-                    ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (_failed)
+                        ElevatedButton.icon(
+                          onPressed: _start,
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('Retry'),
+                        )
+                      else
+                        const CircularProgressIndicator(
+                          valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                          strokeWidth: 3,
+                        ),
+                      if (_statusMessage != null) ...[
+                        const SizedBox(height: 16),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withOpacity(0.55),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            _statusMessage!,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: Colors.white, fontSize: 14, height: 1.4),
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 );
               },

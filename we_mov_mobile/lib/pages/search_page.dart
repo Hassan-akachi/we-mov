@@ -15,6 +15,7 @@ class SearchPage extends StatefulWidget {
 class _SearchPageState extends State<SearchPage> {
   String? fromCity, toCity;
   DateTime? departureDate;
+  bool _isSearching = false;
 
   final _formKey = GlobalKey<FormState>();
 
@@ -115,8 +116,14 @@ class _SearchPageState extends State<SearchPage> {
                 child: SizedBox(
                   width: 180,
                   child: ElevatedButton(
-                    onPressed: _search,
-                    child: Text('search'),
+                    onPressed: _isSearching ? null : _search,
+                    child: _isSearching
+                        ? const SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: CircularProgressIndicator(strokeWidth: 3),
+                          )
+                        : const Text('search'),
                   ),
                 ),
               ),
@@ -150,10 +157,12 @@ class _SearchPageState extends State<SearchPage> {
       return;
     }
     if (_formKey.currentState!.validate()) {
-
+      setState(() => _isSearching = true);
       appProvider
           .getRouteByCityFromAndCityTo(fromCity!, toCity!, selectedTransport)
           .then((route) {
+        if (!mounted) return;
+        setState(() => _isSearching = false);
         if (route != null) {
           Navigator.pushNamed(
             context,
@@ -164,6 +173,11 @@ class _SearchPageState extends State<SearchPage> {
           // Provide better feedback if the route doesn't exist
           showToastMsg("No routes found for ${selectedTransport?.name} from $fromCity to $toCity", context);
         }
+      }).catchError((error) {
+        // Timeout or no connection: previously this failed silently
+        if (!mounted) return;
+        setState(() => _isSearching = false);
+        showToastMsg('Could not reach the server. Please try again.', context);
       });
     }
   }

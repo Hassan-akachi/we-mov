@@ -1,227 +1,120 @@
+# 🚌 WeMov – Transport Reservation & Seat Booking
+
+**WeMov** is a full-stack booking app: passengers search trips, pick seats on a live seat map and book. Admins manage vehicles, routes, schedules and reservations.
+It is a **Flutter** Android app talking to a **Spring Boot** REST API secured with **JWT**, deployed on Render with a PostgreSQL database.
+
+### 📥 [Download the Android APK](https://drive.google.com/file/d/1JFIrv4gtQ89k1usutfvaq8fu_xOgdFaY/view?usp=sharing)
+
+> **Installing:** open the APK on an Android phone and allow "Install unknown apps" when asked.
+> **First launch:** the free server sleeps when idle, so the app may show *"Waking up server…"* for up to a minute.
+> **Trying it as a passenger:** on the login screen tap **Sign Up**, fill in any details, then pick **Bus → Lagos → Ibadan**.
 
 ---
 
-# 🚌 WeMov – Bus Reservation & Seat Booking System
+## 📸 Screenshots
 
-## 📌 Overview
+| Waking the server | Login | Choose transport |
+|:---:|:---:|:---:|
+| <img src="docs/screenshots/01-splash-waking-server.png" width="220"> | <img src="docs/screenshots/02-login.png" width="220"> | <img src="docs/screenshots/03-choose-transport.png" width="220"> |
 
-**WeMov** is a full-stack bus transportation reservation system that allows passengers to view available bus schedules, select seats, make reservations, and manage bookings in real time.
-The system consists of a **Spring Boot REST API backend** and a **Flutter mobile application frontend**, with secure authentication using **JWT**.
+| Search | Results | Seat plan (red = booked) |
+|:---:|:---:|:---:|
+| <img src="docs/screenshots/04-search.png" width="220"> | <img src="docs/screenshots/05-search-results.png" width="220"> | <img src="docs/screenshots/06-seat-plan.png" width="220"> |
+
+| Confirm booking | Admin menu | Admin: reservations |
+|:---:|:---:|:---:|
+| <img src="docs/screenshots/07-confirm-booking.png" width="220"> | <img src="docs/screenshots/08-admin-menu.png" width="220"> | <img src="docs/screenshots/10-reservations.png" width="220"> |
 
 ---
 
 ## 🎯 Features
 
-### Passenger Features
+**Passengers**
+* Choose a transport type (bus, car, boat, airplane, train) and search by cities and date
+* Live seat map showing booked and available seats
+* Booking with price breakdown (ticket price, discount, processing fee)
 
-* View available bus routes and schedules
-* Real-time seat availability
-* Seat selection with visual seat plan
-* Book bus tickets
-* View reservation details
-* Search reservations using mobile number or email
+**Admins** (JWT login)
+* Add vehicles, routes and schedules
+* View all reservations and search them by mobile number
 
-### Admin Features
-
-* Secure login using JWT authentication
-* Add buses, routes, and schedules
-* View all reservations
-* Manage schedules and pricing
+**Backend**
+* Server-side pricing and seat checks: a seat can't be double-booked, even by simultaneous requests (row lock on the schedule)
+* Customer contact details are only visible to admins; the public seat map gets seat numbers only
+* Stateless JWT authentication, BCrypt-hashed passwords, consistent JSON errors with real HTTP status codes
 
 ---
 
-## 🏗️ System Architecture
+## 🏗️ Architecture
 
 ```
-Flutter Mobile App
-        |
-        |  REST API (JSON)
-        v
-Spring Boot Backend
-        |
-        v
-     MySQL Database
+Flutter app (Android)
+      │  HTTPS / JSON
+      ▼
+Spring Boot REST API  ── JWT security
+      │  Spring Data JPA
+      ▼
+PostgreSQL (production, Aiven)  /  MySQL (local development)
 ```
 
----
-
-## 🛠️ Technology Stack
-
-### Backend
-
-* Java 17
-* Spring Boot
-* Spring Security
-* JWT Authentication
-* Spring Data JPA
-* MySQL
-* Maven
-
-### Frontend
-
-* Flutter (Dart)
-* Provider (State Management)
-* HTTP package
-* Material UI
+| | Technologies |
+|---|---|
+| **Backend** | Java 21, Spring Boot 4, Spring Security, JWT (jjwt), Spring Data JPA / Hibernate, Maven |
+| **Database** | PostgreSQL in production, MySQL locally (detected from the connection URL) |
+| **Mobile** | Flutter / Dart, Provider, `http`, `shared_preferences` |
+| **Deployment** | Docker, Render (free web service), Aiven PostgreSQL; Docker Compose + Caddy for a self-hosted VPS |
 
 ---
 
-## 📂 Backend Modules
+## 📡 API overview
 
-* **Authentication & Security**
+| Method | Endpoint | Access |
+|---|---|---|
+| POST | `/api/auth/login` | public |
+| GET | `/api/bus/all`, `/api/route/all`, `/api/schedule/all` | public |
+| GET | `/api/route/query?cityFrom=&cityTo=&transportType=` | public |
+| GET | `/api/schedule/getBusScheduleByRouteName?routeName=` | public |
+| GET | `/api/reservation/booked-seats?scheduleId=&departureDate=` | public |
+| POST | `/api/reservation/add` | public |
+| POST | `/api/bus/add`, `/api/route/add`, `/api/schedule/add` | admin |
+| GET | `/api/reservation/all`, `/api/reservation/mobile/{mobile}` | admin |
 
-    * JWT Token Provider
-    * JWT Filter
-    * Spring Security Configuration
-
-* **Core Entities**
-
-    * Bus
-    * Route
-    * Schedule
-    * Customer
-    * Reservation
-    * Users (Admin)
-
-* **Controllers**
-
-    * AuthController
-    * ReservationController
-    * BusController
-    * ScheduleController
-    * RouteController
-
-* **Services**
-
-    * ReservationService
-    * CustomUserDetailsService
+The full reference is in the [technical guide](TECHNICAL_GUIDE.md#25-api-reference).
 
 ---
 
-## 📱 Mobile App Features
+## 🚀 Running it yourself
 
-* Clean UI for seat selection
-* Seat booking visualization (booked vs available)
-* Reservation confirmation
-* Reservation list with search by mobile/email
-* Secure API communication
-
----
-
-## 🔐 Authentication Flow
-
-1. Admin logs in using username and password
-2. Backend generates JWT token
-3. Token is sent with each secured API request
-4. JWT filter validates token for protected endpoints
-
----
-
-## 📡 API Endpoints (Sample)
-
-### Authentication
-
-| Method | Endpoint          | Description |
-| ------ | ----------------- | ----------- |
-| POST   | `/api/auth/login` | Admin login |
-
-### Reservation
-
-| Method | Endpoint                 | Description                         |
-| ------ | ------------------------ | ----------------------------------- |
-| POST   | `/api/reservation/add`   | Create reservation                  |
-| GET    | `/api/reservation/all`   | Get all reservations                |
-| GET    | `/api/reservation/query` | Get reservations by schedule & date |
-
-Example:
-
-```
-GET /api/reservation/query?scheduleId=19&departureDate=08/01/2026
+**Backend** (needs Java 21 and MySQL running locally):
+```bash
+cd we-mov-backend
+ADMIN_PASSWORD=choose-one ./mvnw spring-boot:run
 ```
 
----
+**App** (point it at your backend when building):
+```bash
+cd we_mov_mobile
+flutter pub get
+flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8080/api/
+```
 
-## 🗄️ Database Design
-
-Main tables:
-
-* `bus`
-* `bus_route`
-* `bus_schedule`
-* `customer`
-* `bus_reservation`
-* `app_users`
-
-Each reservation links:
-
-* One customer
-* One bus schedule
-* Multiple seat numbers (comma-separated)
+**Deploying:** see the [technical guide](TECHNICAL_GUIDE.md#3-deploying-the-backend) for free hosting on Render + Aiven, or Docker Compose with HTTPS on your own server.
 
 ---
 
-## 🚀 Installation & Setup
+## 🗺️ Possible improvements
 
-### Backend Setup
-
-1. Clone the repository
-2. Configure `application.properties`
-
-   ```properties
-   spring.datasource.url=jdbc:mysql://localhost:3306/wemov
-   spring.datasource.username=root
-   spring.datasource.password=****
-   app.jwt-secret=yourSecretKey
-   app-jwt-expiration-milliseconds=86400000
-   ```
-3. Run the application
-
-   ```bash
-   mvn spring-boot:run
-   ```
-
-### Flutter App Setup
-
-1. Navigate to the Flutter project
-2. Install dependencies
-
-   ```bash
-   flutter pub get
-   ```
-3. Update API base URL
-
-   ```dart
-   const baseUrl = 'http://<SERVER_IP>:8080/api/';
-   ```
-4. Run the app
-
-   ```bash
-   flutter run
-   ```
-
----
-
-## ✅ Future Improvements
-
-* Online payment integration
-* QR code ticket validation
-* Seat locking during booking
-* Cancellation & refund system
-* Role-based admin permissions
-* Web dashboard for admin
+* Online payment and QR-code tickets
+* Cancellation and refunds
+* Passenger accounts with booking history
+* Web dashboard for admins
 
 ---
 
 ## 👨‍💻 Author
 
-**Hassan Sorunke**
-Computer Science
-Bus Reservation & Seat Booking System (WeMov)
-
----
+**Hassan Sorunke**: Computer Science
 
 ## 📄 License
 
-This project is for **educational and academic purposes**.
-
----
+This project is for educational and portfolio purposes.

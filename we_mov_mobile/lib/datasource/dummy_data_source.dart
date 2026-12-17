@@ -72,6 +72,9 @@ class DummyDataSource extends DataSource {
   }
 
   @override
+  Future<bool> wakeUpServer() async => true;
+
+  @override
   Future<List<String>> getBookedSeats(int scheduleId, String departureDate) async {
     final reservations = await getReservationsByScheduleAndDepartureDate(scheduleId, departureDate);
     return reservations

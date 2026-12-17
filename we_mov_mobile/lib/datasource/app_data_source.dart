@@ -15,7 +15,20 @@ import '../utils/constants.dart';
 import '../utils/helper_functions.dart';
 import 'data_source.dart';
 
+// Applies a timeout to every request, so a sleeping or unreachable server
+// produces an error instead of a screen that waits forever.
+class _TimeoutClient extends http.BaseClient {
+  static const timeout = Duration(seconds: 90);
+  final http.Client _inner = http.Client();
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) =>
+      _inner.send(request).timeout(timeout);
+}
+
 class AppDataSource extends DataSource {
+  final http.Client _client = _TimeoutClient();
+
   // Backend address. Override at build time, e.g.:
   //   flutter build apk --release --dart-define=API_BASE_URL=http://203.0.113.10:8080/api/
   // 10.0.2.2 is the host machine as seen from the Android emulator.
@@ -26,6 +39,19 @@ class AppDataSource extends DataSource {
 
   Map<String, String> get header => {'Content-Type': 'application/json'};
 
+  // The free server sleeps when idle and takes up to a minute to wake.
+  // Any cheap public request wakes it; true once it answers.
+  @override
+  Future<bool> wakeUpServer() async {
+    try {
+      final response = await _client.get(Uri.parse('${baseUrl}bus/all'));
+      return response.statusCode == 200;
+    } catch (error) {
+      print("Wake-up failed: $error");
+      return false;
+    }
+  }
+
   Future<Map<String, String>> get authHeader async => {
     'Content-Type': 'application/json',
     HttpHeaders.authorizationHeader: 'Bearer ${await getToken()}',
@@ -35,7 +61,7 @@ class AppDataSource extends DataSource {
   Future<AuthResponseModel?> login(AppUser user) async {
     final url = '$baseUrl${'auth/login'}';
     try {
-      final response = await http.post(
+      final response = await _client.post(
         Uri.parse(url),
         headers: header,
         body: json.encode(user.toJson()),
@@ -54,7 +80,7 @@ class AppDataSource extends DataSource {
   Future<ResponseModel> addBus(Bus bus) async {
     final url = '$baseUrl${'bus/add'}';
     try {
-      final response = await http.post(
+      final response = await _client.post(
         Uri.parse(url),
         headers: await authHeader,
         body: json.encode(bus.toJson()),
@@ -71,7 +97,7 @@ class AppDataSource extends DataSource {
     final url = '$baseUrl${'reservation/add'}';
     print("$url");
     try {
-      final response = await http.post(
+      final response = await _client.post(
         Uri.parse(url),
         headers: await authHeader,
         body: json.encode(reservation.toJson()),
@@ -88,7 +114,7 @@ class AppDataSource extends DataSource {
   Future<ResponseModel> addRoute(BusRoute busRoute) async {
     final url = '$baseUrl${'route/add'}';
     try {
-      final response = await http.post(
+      final response = await _client.post(
         Uri.parse(url),
         headers: await authHeader,
         body: json.encode(busRoute.toJson()),
@@ -104,7 +130,7 @@ class AppDataSource extends DataSource {
   Future<ResponseModel> addSchedule(BusSchedule busSchedule) async {
     final url = '$baseUrl${'schedule/add'}';
     try {
-      final response = await http.post(
+      final response = await _client.post(
         Uri.parse(url),
         headers: await authHeader,
         body: json.encode(busSchedule.toJson()),
@@ -120,7 +146,7 @@ class AppDataSource extends DataSource {
   Future<List<Bus>> getAllBus() async {
     final url = '$baseUrl${'bus/all'}';
     try {
-      final response = await http.get(Uri.parse(url));
+      final response = await _client.get(Uri.parse(url));
       if (response.statusCode == 200) {
         final mapList = json.decode(response.body) as List;
         return List.generate(
@@ -139,7 +165,7 @@ class AppDataSource extends DataSource {
     final url = '$baseUrl${'reservation/all'}';
     try {
       // Admin only: reservations include customer contact details
-      final response = await http.get(Uri.parse(url), headers: await authHeader);
+      final response = await _client.get(Uri.parse(url), headers: await authHeader);
       if (response.statusCode == 200) {
         final mapList = json.decode(response.body) as List;
         return List.generate(
@@ -157,7 +183,7 @@ class AppDataSource extends DataSource {
   Future<List<BusRoute>> getAllRoutes() async {
     final url = '$baseUrl${'route/all'}';
     try {
-      final response = await http.get(Uri.parse(url));
+      final response = await _client.get(Uri.parse(url));
       if (response.statusCode == 200) {
         final mapList = json.decode(response.body) as List;
         return List.generate(
@@ -182,7 +208,7 @@ class AppDataSource extends DataSource {
     final url = '$baseUrl${'reservation/mobile/${Uri.encodeComponent(mobile)}'}';
     try {
       // Admin only: reservations include customer contact details
-      final response = await http.get(Uri.parse(url), headers: await authHeader);
+      final response = await _client.get(Uri.parse(url), headers: await authHeader);
       if (response.statusCode == 200) {
         final mapList = json.decode(response.body) as List;
         return List.generate(
@@ -204,7 +230,7 @@ class AppDataSource extends DataSource {
   //   final url =
   //       '$baseUrl${'reservation/query?scheduleId=$scheduleId&departuredate=$departureDate'}';
   //   try {
-  //     final response = await http.get(Uri.parse(url));
+  //     final response = await _client.get(Uri.parse(url));
   //     if (response.statusCode == 200) {
   //       final mapList = json.decode(response.body) as List;
   //       return List.generate(
@@ -232,7 +258,7 @@ class AppDataSource extends DataSource {
 
     try {
       print("Requesting Reservations: $url");
-      final response = await http.get(Uri.parse(url), headers: await authHeader);
+      final response = await _client.get(Uri.parse(url), headers: await authHeader);
 
       if (response.statusCode == 200) {
         final List mapList = json.decode(response.body);
@@ -252,7 +278,7 @@ class AppDataSource extends DataSource {
     final encodedDate = Uri.encodeComponent(departureDate);
     final url = '$baseUrl${"reservation/booked-seats?scheduleId=$scheduleId&departureDate=$encodedDate"}';
     try {
-      final response = await http.get(Uri.parse(url));
+      final response = await _client.get(Uri.parse(url));
       if (response.statusCode == 200) {
         return List<String>.from(json.decode(response.body));
       }
@@ -271,7 +297,7 @@ class AppDataSource extends DataSource {
   // ) async {
   //   final url = '$baseUrl${'route/query?cityFrom=$cityFrom&cityTo=$cityTo&transportType=$TransportType'}';
   //   try {
-  //     final response = await http.get(Uri.parse(url));
+  //     final response = await _client.get(Uri.parse(url));
   //     if (response.statusCode == 200) {
   //       final map = json.decode(response.body);
   //       return BusRoute.fromJson(map);
@@ -295,7 +321,7 @@ class AppDataSource extends DataSource {
     final url = '$baseUrl${'route/query?cityFrom=$cityFrom&cityTo=$cityTo&transportType=$type'}';
 
     try {
-      final response = await http.get(Uri.parse(url));
+      final response = await _client.get(Uri.parse(url));
       if (response.statusCode == 200) {
         final map = json.decode(response.body);
         // Ensure you handle the case where the backend might return null even with a 200
@@ -321,7 +347,7 @@ class AppDataSource extends DataSource {
   // Future<List<BusSchedule>> getSchedulesByRouteName(String routeName, TransportType transportType) async {
   //   final url = '$baseUrl${'schedule/$routeName'}';
   //   try {
-  //     final response = await http.get(Uri.parse(url));
+  //     final response = await _client.get(Uri.parse(url));
   //     if (response.statusCode == 200) {
   //       final mapList = json.decode(response.body) as List;
   //       return List.generate(
@@ -347,7 +373,7 @@ class AppDataSource extends DataSource {
 
     try {
       print("Cleaned URL: $url");
-      final response = await http.get(Uri.parse(url));
+      final response = await _client.get(Uri.parse(url));
 
       if (response.statusCode == 200) {
         final List mapList = json.decode(response.body);
